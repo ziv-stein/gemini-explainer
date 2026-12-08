@@ -17,3 +17,6 @@ __pycache__/
 # Editors
 .vscode/
 .idea/
+
+# Generated explanations
+tests/*.json
