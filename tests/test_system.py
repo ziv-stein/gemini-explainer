@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+EXPLAINER_SCRIPT = Path("explainer") / "main.py"
 DEMO_PRESENTATION = Path("tests") / "demo.pptx"
 EXPECTED_OUTPUT = Path("tests") / "demo.json"
 EXPECTED_SLIDE_NUMBERS = [1, 2, 4]
@@ -25,7 +26,7 @@ def test_script_creates_json_for_demo_presentation():
     output_path.unlink(missing_ok=True)
 
     completed = subprocess.run(
-        [sys.executable, "main.py", str(DEMO_PRESENTATION)],
+        [sys.executable, str(EXPLAINER_SCRIPT), str(DEMO_PRESENTATION)],
         cwd=PROJECT_DIR,
         capture_output=True,
         text=True,
