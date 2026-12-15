@@ -67,15 +67,18 @@ def get_output_path(uid: str) -> Path:
     return OUTPUTS_DIR / f"{uid}.json"
 
 
-def find_new_uploads() -> list[Upload]:
-    """Return the uploads that have no result file yet, oldest first.
+def find_new_uploads(failed_uids: set[str]) -> list[Upload]:
+    """Return the uploads that have no result file and did not fail,
+    oldest first.
 
     Filenames start with the timestamp, so sorting by name sorts by time.
     """
     new_uploads = []
     for path in sorted(UPLOADS_DIR.iterdir()):
         upload = parse_upload(path) if path.is_file() else None
-        if upload is not None and not get_output_path(upload.uid).exists():
+        if upload is None or upload.uid in failed_uids:
+            continue
+        if not get_output_path(upload.uid).exists():
             new_uploads.append(upload)
     return new_uploads
 
@@ -88,11 +91,29 @@ async def explain_upload(client: genai.Client, upload: Upload) -> int:
     return len(slides)
 
 
-async def process_upload(client: genai.Client, upload: Upload) -> None:
-    """Explain one upload and log what happened."""
+async def process_upload(
+    client: genai.Client, upload: Upload, failed_uids: set[str]
+) -> None:
+    """Explain one upload and log what happened.
+
+    A failed upload is added to failed_uids, so it is not tried again
+    until the service restarts.
+    """
     logger.info("Processing %s (%s)", upload.uid, upload.original_name)
     start = time.monotonic()
-    slide_count = await explain_upload(client, upload)
+    try:
+        slide_count = await explain_upload(client, upload)
+    # Any library may fail on a bad file. One failure must not stop the loop.
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        failed_uids.add(upload.uid)
+        logger.error(
+            "Failed %s (%s): %s: %s. Will not retry until restart.",
+            upload.uid,
+            upload.original_name,
+            type(error).__name__,
+            error,
+        )
+        return
     logger.info(
         "Done %s: %d slides in %.1f seconds, saved to %s",
         upload.uid,
@@ -104,9 +125,10 @@ async def process_upload(client: genai.Client, upload: Upload) -> None:
 
 async def run_forever(client: genai.Client) -> None:
     """Explain new uploads, then sleep, again and again."""
+    failed_uids: set[str] = set()
     while True:
-        for upload in find_new_uploads():
-            await process_upload(client, upload)
+        for upload in find_new_uploads(failed_uids):
+            await process_upload(client, upload, failed_uids)
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
