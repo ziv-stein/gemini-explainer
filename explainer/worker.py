@@ -1,10 +1,18 @@
 """Explainer service: explain every new upload and save the result by UID."""
 
+import asyncio
 import logging
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
+
+from google import genai
+
+from explainer import explain_slides
+from json_writer import build_results, save_results
+from pptx_parser import extract_slide_texts
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 UPLOADS_DIR = PROJECT_ROOT / "uploads"
@@ -72,13 +80,48 @@ def find_new_uploads() -> list[Upload]:
     return new_uploads
 
 
+async def explain_upload(client: genai.Client, upload: Upload) -> int:
+    """Explain one upload, save the result and return the number of slides."""
+    slides = extract_slide_texts(str(upload.path))
+    explanations = await explain_slides(client, slides)
+    save_results(build_results(slides, explanations), get_output_path(upload.uid))
+    return len(slides)
+
+
+async def process_upload(client: genai.Client, upload: Upload) -> None:
+    """Explain one upload and log what happened."""
+    logger.info("Processing %s (%s)", upload.uid, upload.original_name)
+    start = time.monotonic()
+    slide_count = await explain_upload(client, upload)
+    logger.info(
+        "Done %s: %d slides in %.1f seconds, saved to %s",
+        upload.uid,
+        slide_count,
+        time.monotonic() - start,
+        get_output_path(upload.uid).relative_to(PROJECT_ROOT),
+    )
+
+
+async def run_forever(client: genai.Client) -> None:
+    """Explain new uploads, then sleep, again and again."""
+    while True:
+        for upload in find_new_uploads():
+            await process_upload(client, upload)
+        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+
+
 def main() -> None:
-    """Prepare the shared folders and start the explainer service."""
+    """Prepare the shared folders and run the explainer service."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     create_data_folders()
+    client = genai.Client()
     logger.info("Watching %s every %d seconds", UPLOADS_DIR, POLL_INTERVAL_SECONDS)
+    try:
+        asyncio.run(run_forever(client))
+    except KeyboardInterrupt:
+        logger.info("Stopped")
 
 
 if __name__ == "__main__":
