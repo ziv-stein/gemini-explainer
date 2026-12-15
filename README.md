@@ -25,6 +25,22 @@ export GEMINI_API_KEY="your-api-key"
 
 ## Usage
 
+### Web API
+
+```bash
+python web_api/app.py
+```
+
+The server listens on `http://127.0.0.1:5001` and can be started from any
+folder. Try it from another terminal:
+
+```bash
+curl -F "file=@tests/demo.pptx" http://127.0.0.1:5001/upload
+curl -i http://127.0.0.1:5001/status/<uid>
+```
+
+### Single file
+
 The stage 1 script still works on a single file:
 
 ```bash
