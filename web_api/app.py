@@ -20,6 +20,7 @@ FILE_FIELD = "file"
 ALLOWED_SUFFIX = ".pptx"
 TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 NAME_SEPARATOR = "_"
+MAX_FILENAME_BYTES = 255
 UID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 app = Flask(__name__)
@@ -85,6 +86,11 @@ def is_presentation(filename: str) -> bool:
     return Path(filename).suffix.lower() == ALLOWED_SUFFIX
 
 
+def fits_file_system(filename: str) -> bool:
+    """Return True if the filename fits the file system's length limit."""
+    return len(filename.encode("utf-8")) <= MAX_FILENAME_BYTES
+
+
 def error_response(message: str, status_code: int):
     """Return a JSON error body together with its HTTP status code."""
     return jsonify(error=message), status_code
@@ -102,7 +108,11 @@ def upload():
         return error_response(f"Only {ALLOWED_SUFFIX} files are accepted", 400)
 
     name = UploadName(datetime.now(timezone.utc), uuid.uuid4().hex, original_name)
-    uploaded_file.save(UPLOADS_DIR / build_upload_name(name))
+    upload_name = build_upload_name(name)
+    if not fits_file_system(upload_name):
+        return error_response("The file name is too long", 400)
+
+    uploaded_file.save(UPLOADS_DIR / upload_name)
     return jsonify(uid=name.uid)
 
 

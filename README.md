@@ -76,6 +76,8 @@ Server: `http://127.0.0.1:5001` (port 5000 is used by macOS).
 - Only `.pptx` files are accepted.
 - Success: `200` with `{"uid": "<uid>"}`.
 - No file, or not a `.pptx`: `400`.
+- Original name longer than 206 bytes: `400`.
+  (The saved name must fit in 255 bytes. A Hebrew letter is 2 bytes.)
 
 ### 4. File name in `uploads/`
 
