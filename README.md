@@ -68,7 +68,7 @@ The UID is part of the path, not a query parameter.
 
 - File field name: `file`.
 - Success: HTTP 200, body `{"uid": "<uid>"}`.
-- A request without a file: HTTP 400.
+- A request without a file, or with a file that is not `.pptx`: HTTP 400.
 
 ### 4. Upload filename
 
