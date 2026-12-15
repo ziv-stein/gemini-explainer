@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import re
 import time
 from datetime import datetime
@@ -15,8 +16,9 @@ from json_writer import build_results, save_results
 from pptx_parser import extract_slide_texts
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-UPLOADS_DIR = PROJECT_ROOT / "uploads"
-OUTPUTS_DIR = PROJECT_ROOT / "outputs"
+DATA_DIR = Path(os.environ.get("GEMINI_EXPLAINER_DATA_DIR", PROJECT_ROOT))
+UPLOADS_DIR = DATA_DIR / "uploads"
+OUTPUTS_DIR = DATA_DIR / "outputs"
 
 POLL_INTERVAL_SECONDS = 10
 MIN_UPLOAD_AGE_SECONDS = 5
@@ -126,7 +128,7 @@ async def process_upload(client: genai.Client, upload: Upload) -> bool:
         upload.uid,
         slide_count,
         time.monotonic() - start,
-        get_output_path(upload.uid).relative_to(PROJECT_ROOT),
+        get_output_path(upload.uid).relative_to(DATA_DIR),
     )
     return True
 

@@ -86,6 +86,15 @@ The result is saved to `tests/demo.json`.
 python -m pytest
 ```
 
+- `test_system.py` runs the stage 1 script on the demo deck.
+- `test_end_to_end.py` starts the Web API and the Explainer, uploads the demo
+  deck with the client, and waits until it is done. It can take a few minutes.
+- Both need `GEMINI_API_KEY`. Without it they are skipped.
+- Stop any server you started on port 5001 first.
+- The end-to-end test uses a temporary data folder, not `uploads/` and `outputs/`.
+
+To check the tests with pylint: `PYTHONPATH=client pylint tests`.
+
 ## Contract
 
 Rules that all parts must follow.
@@ -95,6 +104,8 @@ Rules that all parts must follow.
 - `uploads/` and `outputs/` are in the project root.
 - Each part finds them from its own file location, so it works from any folder.
 - The Web API and the Explainer create them on startup.
+- To use another folder, set `GEMINI_EXPLAINER_DATA_DIR` to the same path
+  for both the Web API and the Explainer. The tests use this.
 
 ### 2. Endpoints
 
