@@ -1,18 +1,17 @@
 # Gemini Explainer
 
-Explains PowerPoint presentations with Google's Gemini model.
+Explains PowerPoint presentations with Gemini.
 
-The project is a small system of three independent components that never import
-each other:
+The system has three parts:
 
-| Folder | Component | What it does |
+| Folder | Part | What it does |
 |---|---|---|
-| `web_api/` | Web API | Flask server. Receives uploads and answers status requests. |
-| `explainer/` | Explainer | Background process. Explains new uploads with Gemini. |
-| `client/` | Python client | Small library for sending requests to the Web API. |
+| `web_api/` | Web API | Receives files and answers status requests. |
+| `explainer/` | Explainer | Explains new files with Gemini. |
+| `client/` | Client | Sends requests to the Web API from Python. |
 
-The Web API and the Explainer talk to each other only through two shared folders,
-`uploads/` and `outputs/`. The client talks only to the Web API, over HTTP.
+The parts do not import each other.
+The Web API and the Explainer share two folders: `uploads/` and `outputs/`.
 
 ## Setup
 
@@ -23,7 +22,7 @@ pip install -r requirements-dev.txt
 export GEMINI_API_KEY="your-api-key"
 ```
 
-## Usage
+## Run
 
 ### Web API
 
@@ -31,23 +30,20 @@ export GEMINI_API_KEY="your-api-key"
 python web_api/app.py
 ```
 
-The server listens on `http://127.0.0.1:5001` and can be started from any
-folder. Try it from another terminal:
+Test it from another terminal:
 
 ```bash
 curl -F "file=@tests/demo.pptx" http://127.0.0.1:5001/upload
 curl -i http://127.0.0.1:5001/status/<uid>
 ```
 
-### Single file
-
-The stage 1 script still works on a single file:
+### One file, without the server
 
 ```bash
 python explainer/main.py tests/demo.pptx
 ```
 
-Output: `tests/demo.json`
+The result is saved to `tests/demo.json`.
 
 ## Tests
 
@@ -55,66 +51,56 @@ Output: `tests/demo.json`
 python -m pytest
 ```
 
-## System contract
+## Contract
 
-These are the interfaces between the components. Changing any of them means
-changing more than one component.
+Rules that all parts must follow.
 
-### 1. Shared folders
+### 1. Folders
 
-- `uploads/` and `outputs/` sit in the project root, next to this README.
-- Each component finds them from the location of its own source file, not from
-  the current working directory:
-  `Path(__file__).resolve().parent.parent / "uploads"`.
-- The Web API and the Explainer both create the folders at startup, because
-  either of them may start first.
+- `uploads/` and `outputs/` are in the project root.
+- Each part finds them from its own file location, so it works from any folder.
+- The Web API and the Explainer create them on startup.
 
 ### 2. Endpoints
 
-Base URL: `http://127.0.0.1:5001` (port 5000 is taken by AirPlay on macOS).
+Server: `http://127.0.0.1:5001` (port 5000 is used by macOS).
 
-| Method | Path | Purpose |
+| Method | Path | What it does |
 |---|---|---|
-| `POST` | `/upload` | Upload a presentation |
-| `GET` | `/status/<uid>` | Get the status of an upload |
+| `POST` | `/upload` | Uploads a file |
+| `GET` | `/status/<uid>` | Returns the status of a file |
 
-The UID is part of the path, not a query parameter.
+### 3. Upload
 
-### 3. Upload request
+- The file goes in the field `file`.
+- Only `.pptx` files are accepted.
+- Success: `200` with `{"uid": "<uid>"}`.
+- No file, or not a `.pptx`: `400`.
 
-- File field name: `file`.
-- Success: HTTP 200, body `{"uid": "<uid>"}`.
-- A request without a file, or with a file that is not `.pptx`: HTTP 400.
-
-### 4. Upload filename
-
-```
-<timestamp>_<uid>_<original filename>
-```
-
-- UID: `uuid.uuid4().hex` (32 hex characters, no underscores).
-- The filename is parsed with `name.split("_", 2)`, so underscores inside the
-  original filename do not matter.
-
-Check against a name with underscores, dots and spaces:
+### 4. File name in `uploads/`
 
 ```
-original:  my_deck v2.final.pptx
-saved as:  20261214-002312_3f2a9c0d8e7b41a6b5c4d3e2f1a0b9c8_my_deck v2.final.pptx
-split:     ["20261214-002312", "3f2a9c0d8e7b41a6b5c4d3e2f1a0b9c8", "my_deck v2.final.pptx"]
+<timestamp>_<uid>_<original name>
 ```
 
-### 5. Timestamp
+The name is split on the first two `_` only, so the original name can have `_` too.
 
-- UTC, so that changing the clocks never repeats an hour.
-- In filenames: `%Y%m%d-%H%M%S`, for example `20261214-002312`
-  (no colons, no underscores).
-- In the status response: ISO 8601, for example `2026-12-14T00:23:12+00:00`.
+```
+my_deck v2.final.pptx  →  20261214-002312_<uid>_my_deck v2.final.pptx
+```
 
-### 6. Output file
+The UID is 32 lowercase hex characters (`uuid4().hex`).
 
-- Path: `outputs/<uid>.json`, with the same content as in stage 1.
-- An upload is processed exactly when this file exists.
+### 5. Time
+
+- Always UTC.
+- In file names: `20261214-002312` (format `%Y%m%d-%H%M%S`).
+- In the status response: `2026-12-14T00:23:12+00:00` (ISO 8601).
+
+### 6. Result file
+
+- `outputs/<uid>.json`, same content as in stage 1.
+- If this file exists, the upload is done.
 
 ### 7. Status response
 
@@ -127,21 +113,18 @@ split:     ["20261214-002312", "3f2a9c0d8e7b41a6b5c4d3e2f1a0b9c8", "my_deck v2.f
 }
 ```
 
-| `status` | HTTP | `filename`, `timestamp` | `explanation` |
+| `status` | Code | `filename`, `timestamp` | `explanation` |
 |---|---|---|---|
-| `"done"` | 200 | filled | content of `outputs/<uid>.json` |
+| `"done"` | 200 | filled | the result file |
 | `"pending"` | 200 | filled | `null` |
 | `"not found"` | 404 | `null` | `null` |
 
-### Known limitation
+### Not handled yet
 
-Files are written in place, without a temporary name. The Explainer may
-therefore pick up an upload that is still being written, and the Web API may
-read an output JSON that is still being written. This will be handled when the
-Explainer is written; any fix that changes how files are named belongs in this
-contract.
+A part may read a file while another part is still writing it.
+This will be fixed together with the Explainer.
 
 ## Note
 
-The assignment's `google-generativeai` package is deprecated, so this project uses
-the current SDK, `google-genai`, with the `gemini-3.5-flash` model.
+This project uses `google-genai` with `gemini-3.5-flash`,
+because the package in the assignment (`google-generativeai`) is deprecated.
