@@ -20,3 +20,8 @@ __pycache__/
 
 # Generated explanations
 tests/*.json
+
+# Runtime data created by the system (see "System contract" in README)
+uploads/
+outputs/
+logs/
