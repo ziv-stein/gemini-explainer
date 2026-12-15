@@ -37,6 +37,15 @@ curl -F "file=@tests/demo.pptx" http://127.0.0.1:5001/upload
 curl -i http://127.0.0.1:5001/status/<uid>
 ```
 
+### Explainer
+
+```bash
+python explainer/worker.py
+```
+
+It checks `uploads/` every 10 seconds and explains each new file.
+Stop it with `Ctrl+C`.
+
 ### One file, without the server
 
 ```bash
