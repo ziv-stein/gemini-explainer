@@ -24,6 +24,12 @@ def build_results(slides: list[SlideText], explanations: list[str]) -> list[dict
 
 
 def save_results(results: list[dict], output_path: Path) -> None:
-    """Write the results to a JSON file, keeping non-English text readable."""
-    with output_path.open("w", encoding="utf-8") as output_file:
+    """Write the results to a JSON file, keeping non-English text readable.
+
+    The file is written under a temporary name and then renamed, so a reader
+    never sees a half-written file.
+    """
+    temp_path = output_path.with_name(output_path.name + ".tmp")
+    with temp_path.open("w", encoding="utf-8") as output_file:
         json.dump(results, output_file, ensure_ascii=False, indent=2)
+    temp_path.replace(output_path)

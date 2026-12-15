@@ -37,6 +37,15 @@ curl -F "file=@tests/demo.pptx" http://127.0.0.1:5001/upload
 curl -i http://127.0.0.1:5001/status/<uid>
 ```
 
+### Explainer
+
+```bash
+python explainer/worker.py
+```
+
+It checks `uploads/` every 10 seconds and explains each new file.
+Stop it with `Ctrl+C`.
+
 ### One file, without the server
 
 ```bash
@@ -103,6 +112,8 @@ The UID is 32 lowercase hex characters (`uuid4().hex`).
 
 - `outputs/<uid>.json`, same content as in stage 1.
 - If this file exists, the upload is done.
+- If processing fails, no result file is written and the upload stays `pending`.
+  The Explainer tries it again after 5 minutes.
 
 ### 7. Status response
 
@@ -121,10 +132,10 @@ The UID is 32 lowercase hex characters (`uuid4().hex`).
 | `"pending"` | 200 | filled | `null` |
 | `"not found"` | 404 | `null` | `null` |
 
-### Not handled yet
+### Half-written files
 
-A part may read a file while another part is still writing it.
-This will be fixed together with the Explainer.
+- The Explainer skips uploads that changed in the last 5 seconds.
+- The Explainer writes `outputs/<uid>.json.tmp` first, then renames it.
 
 ## Note
 
