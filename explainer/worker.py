@@ -141,9 +141,12 @@ async def run_forever(client: genai.Client) -> None:
 
 def main() -> None:
     """Prepare the shared folders and run the explainer service."""
+    # Libraries log every HTTP request at INFO. Show only their warnings,
+    # and the explainer's own INFO messages.
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+        level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s"
     )
+    logger.setLevel(logging.INFO)
     create_data_folders()
     client = genai.Client()
     logger.info("Watching %s every %d seconds", UPLOADS_DIR, POLL_INTERVAL_SECONDS)
