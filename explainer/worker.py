@@ -19,6 +19,7 @@ UPLOADS_DIR = PROJECT_ROOT / "uploads"
 OUTPUTS_DIR = PROJECT_ROOT / "outputs"
 
 POLL_INTERVAL_SECONDS = 10
+MIN_UPLOAD_AGE_SECONDS = 5
 
 TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 NAME_SEPARATOR = "_"
@@ -67,6 +68,11 @@ def get_output_path(uid: str) -> Path:
     return OUTPUTS_DIR / f"{uid}.json"
 
 
+def is_still_being_written(path: Path) -> bool:
+    """Return True if the file changed too recently to be complete."""
+    return time.time() - path.stat().st_mtime < MIN_UPLOAD_AGE_SECONDS
+
+
 def find_new_uploads(failed_uids: set[str]) -> list[Upload]:
     """Return the uploads that have no result file and did not fail,
     oldest first.
@@ -78,8 +84,9 @@ def find_new_uploads(failed_uids: set[str]) -> list[Upload]:
         upload = parse_upload(path) if path.is_file() else None
         if upload is None or upload.uid in failed_uids:
             continue
-        if not get_output_path(upload.uid).exists():
-            new_uploads.append(upload)
+        if get_output_path(upload.uid).exists() or is_still_being_written(path):
+            continue
+        new_uploads.append(upload)
     return new_uploads
 
 
