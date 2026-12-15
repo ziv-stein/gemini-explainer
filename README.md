@@ -46,6 +46,32 @@ python explainer/worker.py
 It checks `uploads/` every 10 seconds and explains each new file.
 Stop it with `Ctrl+C`.
 
+### Python client
+
+Run from the `client/` folder, while the Web API and the Explainer are running:
+
+```python
+from explainer_client import ExplainerClient, UploadNotFoundError
+
+client = ExplainerClient()  # or ExplainerClient("http://host:port")
+uid = client.upload("../tests/demo.pptx")
+
+status = client.status(uid)
+if status.is_done():
+    for slide in status.explanation:
+        print(slide["slide_number"], slide["explanation"])
+else:
+    print("Still working, uploaded at", status.timestamp)
+```
+
+Errors:
+
+| Exception | When |
+|---|---|
+| `UploadNotFoundError` | No upload with this UID. |
+| `ServerUnreachableError` | The server is off, or did not answer in 10 seconds. |
+| `ExplainerError` | Any other error. The base class of the two above. |
+
 ### One file, without the server
 
 ```bash
