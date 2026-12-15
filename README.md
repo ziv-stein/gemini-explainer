@@ -113,7 +113,7 @@ The UID is 32 lowercase hex characters (`uuid4().hex`).
 - `outputs/<uid>.json`, same content as in stage 1.
 - If this file exists, the upload is done.
 - If processing fails, no result file is written and the upload stays `pending`.
-  The Explainer tries it again only after a restart.
+  The Explainer tries it again after 5 minutes.
 
 ### 7. Status response
 
