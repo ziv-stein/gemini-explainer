@@ -6,7 +6,7 @@ from pathlib import Path
 
 from google import genai
 
-from explainer import explain_slides
+from slide_explainer import explain_slides
 from json_writer import build_results, get_output_path, save_results
 from pptx_parser import extract_slide_texts
 

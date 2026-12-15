@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from google import genai
 
-from explainer import explain_slides
+from slide_explainer import explain_slides
 from json_writer import build_results, save_results
 from pptx_parser import extract_slide_texts
 
