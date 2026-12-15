@@ -117,6 +117,14 @@ split:     ["20261214-002312", "3f2a9c0d8e7b41a6b5c4d3e2f1a0b9c8", "my_deck v2.f
 | `"pending"` | 200 | filled | `null` |
 | `"not found"` | 404 | `null` | `null` |
 
+### Known limitation
+
+Files are written in place, without a temporary name. The Explainer may
+therefore pick up an upload that is still being written, and the Web API may
+read an output JSON that is still being written. This will be handled when the
+Explainer is written; any fix that changes how files are named belongs in this
+contract.
+
 ## Note
 
 The assignment's `google-generativeai` package is deprecated, so this project uses
