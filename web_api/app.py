@@ -39,6 +39,9 @@ def create_data_folders() -> None:
         folder.mkdir(parents=True, exist_ok=True)
 
 
+create_data_folders()
+
+
 def build_upload_name(name: UploadName) -> str:
     """Join the parts into the filename format of the contract."""
     timestamp_text = name.timestamp.strftime(TIMESTAMP_FORMAT)
@@ -121,8 +124,7 @@ def status(uid: str):
 
 
 def main() -> None:
-    """Prepare the shared folders and start the web server."""
-    create_data_folders()
+    """Start the web server."""
     app.run(host=HOST, port=PORT)
 
 
