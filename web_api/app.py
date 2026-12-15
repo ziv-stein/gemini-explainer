@@ -1,5 +1,7 @@
 """Flask web API that receives presentation uploads and reports their status."""
 
+import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,7 @@ FILE_FIELD = "file"
 ALLOWED_SUFFIX = ".pptx"
 TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
 NAME_SEPARATOR = "_"
+UID_PATTERN = re.compile(r"[0-9a-f]{32}")
 
 app = Flask(__name__)
 
@@ -40,6 +43,38 @@ def build_upload_name(name: UploadName) -> str:
     """Join the parts into the filename format of the contract."""
     timestamp_text = name.timestamp.strftime(TIMESTAMP_FORMAT)
     return NAME_SEPARATOR.join((timestamp_text, name.uid, name.original_name))
+
+
+def parse_upload_name(filename: str) -> UploadName:
+    """Split a filename from the uploads folder back into its three parts."""
+    timestamp_text, uid, original_name = filename.split(NAME_SEPARATOR, 2)
+    timestamp = datetime.strptime(timestamp_text, TIMESTAMP_FORMAT)
+    return UploadName(timestamp.replace(tzinfo=timezone.utc), uid, original_name)
+
+
+def is_valid_uid(uid: str) -> bool:
+    """Return True if the UID is exactly 32 lowercase hex characters."""
+    return UID_PATTERN.fullmatch(uid) is not None
+
+
+def find_upload(uid: str) -> UploadName | None:
+    """Return the parsed name of the upload with this UID, or None."""
+    if not is_valid_uid(uid):
+        return None
+    pattern = f"*{NAME_SEPARATOR}{uid}{NAME_SEPARATOR}*"
+    for path in UPLOADS_DIR.glob(pattern):
+        name = parse_upload_name(path.name)
+        if name.uid == uid:
+            return name
+    return None
+
+
+def read_explanation(uid: str) -> list | None:
+    """Return the content of the upload's output file, or None if missing."""
+    output_path = OUTPUTS_DIR / f"{uid}.json"
+    if not output_path.exists():
+        return None
+    return json.loads(output_path.read_text(encoding="utf-8"))
 
 
 def is_presentation(filename: str) -> bool:
@@ -66,6 +101,23 @@ def upload():
     name = UploadName(datetime.now(timezone.utc), uuid.uuid4().hex, original_name)
     uploaded_file.save(UPLOADS_DIR / build_upload_name(name))
     return jsonify(uid=name.uid)
+
+
+@app.get("/status/<uid>")
+def status(uid: str):
+    """Report whether an upload is done, pending or not found."""
+    name = find_upload(uid)
+    if name is None:
+        not_found = {"filename": None, "timestamp": None, "explanation": None}
+        return jsonify(status="not found", **not_found), 404
+
+    explanation = read_explanation(uid)
+    return jsonify(
+        status="pending" if explanation is None else "done",
+        filename=name.original_name,
+        timestamp=name.timestamp.isoformat(),
+        explanation=explanation,
+    )
 
 
 def main() -> None:
