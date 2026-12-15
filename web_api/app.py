@@ -1,6 +1,7 @@
 """Flask web API that receives presentation uploads and reports their status."""
 
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -10,8 +11,9 @@ from typing import NamedTuple
 from flask import Flask, jsonify, request
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-UPLOADS_DIR = PROJECT_ROOT / "uploads"
-OUTPUTS_DIR = PROJECT_ROOT / "outputs"
+DATA_DIR = Path(os.environ.get("GEMINI_EXPLAINER_DATA_DIR", PROJECT_ROOT))
+UPLOADS_DIR = DATA_DIR / "uploads"
+OUTPUTS_DIR = DATA_DIR / "outputs"
 
 HOST = "127.0.0.1"
 PORT = 5001

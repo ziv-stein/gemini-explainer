@@ -95,6 +95,8 @@ Rules that all parts must follow.
 - `uploads/` and `outputs/` are in the project root.
 - Each part finds them from its own file location, so it works from any folder.
 - The Web API and the Explainer create them on startup.
+- To use another folder, set `GEMINI_EXPLAINER_DATA_DIR` to the same path
+  for both the Web API and the Explainer. The tests use this.
 
 ### 2. Endpoints
 
