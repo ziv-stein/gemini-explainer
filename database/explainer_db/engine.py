@@ -11,7 +11,6 @@ create_data_folders()
 engine = create_engine(URL.create("sqlite", database=str(DB_PATH)))
 
 
-
 @event.listens_for(engine, "connect")
 def enable_foreign_keys(dbapi_connection, _connection_record) -> None:
     """Turn on foreign key checks for every new connection.

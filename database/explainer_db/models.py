@@ -9,6 +9,7 @@ import enum
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -19,7 +20,7 @@ from sqlalchemy import (
     Text,
     Uuid,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 
 from explainer_db.paths import OUTPUTS_DIR, UPLOADS_DIR
 from explainer_db.utc_datetime import UtcDateTime, utc_now
@@ -55,6 +56,28 @@ def status_values(status_enum: type[UploadStatus]) -> list[str]:
     return [status.value for status in status_enum]
 
 
+def normalize_email(email: str) -> str:
+    """Return the email in the one form it is saved in: trimmed, lowercase.
+
+    Use it also before searching for a user, so "Ziv@X.com" finds "ziv@x.com".
+    Raises ValueError if the email is empty or too long.
+    """
+    email = email.strip().lower()
+    if not email:
+        raise ValueError("The email is empty")
+    if len(email) > MAX_EMAIL_LENGTH:
+        raise ValueError(f"The email is longer than {MAX_EMAIL_LENGTH} characters")
+    return email
+
+
+def max_length_rule(column: str, max_length: int) -> str:
+    """SQL rule for the length of a text column.
+
+    Most databases enforce String(n) by themselves, but SQLite ignores it.
+    """
+    return f"length({column}) <= {max_length}"
+
+
 def finish_time_rule() -> str:
     """SQL rule: an upload has a finish time exactly when it is finished."""
     finished = ", ".join(f"'{status.value}'" for status in FINISHED_STATUSES)
@@ -65,7 +88,13 @@ class User(Base):
     """A person who uploads presentations, known by their email address."""
 
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("email <> ''", name="email_not_empty"),)
+    __table_args__ = (
+        CheckConstraint("email <> ''", name="email_not_empty"),
+        CheckConstraint("email = lower(email)", name="email_is_lowercase"),
+        CheckConstraint(
+            max_length_rule("email", MAX_EMAIL_LENGTH), name="email_max_length"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(
@@ -87,6 +116,11 @@ class User(Base):
     def __repr__(self) -> str:
         return f"User(id={self.id}, email={self.email!r})"
 
+    @validates("email")
+    def validate_email(self, _key: str, email: str) -> str:
+        """Save every email in its normal form, so each person is one user."""
+        return normalize_email(email)
+
 
 class Upload(Base):
     """A presentation that was uploaded, and where it is in processing."""
@@ -94,6 +128,12 @@ class Upload(Base):
     __tablename__ = "uploads"
     __table_args__ = (
         CheckConstraint(finish_time_rule(), name="finish_time_matches_status"),
+        CheckConstraint("filename <> ''", name="filename_not_empty"),
+        CheckConstraint(
+            max_length_rule("filename", MAX_FILENAME_LENGTH),
+            name="filename_max_length",
+        ),
+        CheckConstraint("attempts >= 0", name="attempts_not_negative"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -118,7 +158,11 @@ class Upload(Base):
         nullable=False,
         default=UploadStatus.PENDING,
     )
+    # The error of the last failed attempt, so no one has to search the logs.
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How many times the Explainer started on this upload. A failed upload is
+    # tried again, but not forever: a broken file would fail every time.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Empty for an anonymous upload.
     user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
@@ -126,11 +170,34 @@ class Upload(Base):
 
     user: Mapped["User | None"] = relationship(back_populates="uploads")
 
+    def __init__(self, **kwargs: Any) -> None:
+        """Create an upload that already has its UID, status and upload time.
+
+        The column defaults fill these only when the upload is saved, but the
+        Web API needs the UID before that, to save the file under its name.
+        """
+        kwargs.setdefault("uid", uuid.uuid4())
+        kwargs.setdefault("status", UploadStatus.PENDING)
+        kwargs.setdefault("upload_time", utc_now())
+        kwargs.setdefault("attempts", 0)
+        super().__init__(**kwargs)
+
     def __repr__(self) -> str:
         return (
             f"Upload(id={self.id}, uid={self.uid}, filename={self.filename!r}, "
             f"status={self.status}, user_id={self.user_id})"
         )
+
+    @validates("filename")
+    def validate_filename(self, _key: str, filename: str) -> str:
+        """Reject an empty or too long original filename."""
+        if not filename:
+            raise ValueError("The filename is empty")
+        if len(filename) > MAX_FILENAME_LENGTH:
+            raise ValueError(
+                f"The filename is longer than {MAX_FILENAME_LENGTH} characters"
+            )
+        return filename
 
     @property
     def upload_path(self) -> Path:
@@ -155,8 +222,18 @@ class Upload(Base):
         return self.finish_time - self.upload_time
 
     def start_processing(self) -> None:
-        """Mark that the Explainer started working on this upload."""
+        """Mark that the Explainer started working on this upload.
+
+        A failed upload may be started again. Its finish time is cleared,
+        because it is not finished anymore. Its error message stays, as the
+        error of the last attempt, until it succeeds.
+        Raises ValueError if the upload is already processing or done.
+        """
+        if self.status not in (UploadStatus.PENDING, UploadStatus.FAILED):
+            raise ValueError(f"Cannot start an upload that is {self.status}")
         self.status = UploadStatus.PROCESSING
+        self.finish_time = None
+        self.attempts += 1
 
     def mark_done(self) -> None:
         """Mark that the explanation was saved, and when."""
