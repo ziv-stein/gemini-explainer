@@ -25,3 +25,8 @@ tests/*.json
 uploads/
 outputs/
 logs/
+db/
+
+# Created by pip install -e ./database
+*.egg-info/
+build/

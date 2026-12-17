@@ -1,1 +1,4 @@
 Flask==3.1.3
+# Shared database package. It is not on PyPI: install it from the project
+# root first, with: pip install -e ./database
+explainer-db==0.1.0
