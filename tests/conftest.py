@@ -1,12 +1,19 @@
-"""Fixtures that run the Web API and the Explainer as real processes.
+"""Fixtures for the tests.
 
-Each test gets its own temporary data folder, so the tests never touch the
-project's uploads/ and outputs/ folders and never see old uploads.
+The Web API and the Explainer run as real processes. Each test gets its own
+temporary data folder for them, so the tests never touch the project's data
+and never see old uploads.
+
+Tests that use the database inside the test process have one more problem:
+explainer_db reads the data folder only once, when it is first imported.
+So this file, which pytest loads before any test file, points the test
+process at its own temporary folder before anything imports explainer_db.
 """
 
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,6 +31,10 @@ DATA_DIR_VARIABLE = "GEMINI_EXPLAINER_DATA_DIR"
 STARTUP_TIMEOUT_SECONDS = 15
 SHUTDOWN_TIMEOUT_SECONDS = 10
 UNKNOWN_UID = "0" * 32
+
+# Deleted when the test run ends.
+TEST_PROCESS_DATA_DIR = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
+os.environ[DATA_DIR_VARIABLE] = TEST_PROCESS_DATA_DIR.name
 
 
 def start_process(script: Path, log_path: Path, data_dir: Path) -> subprocess.Popen:

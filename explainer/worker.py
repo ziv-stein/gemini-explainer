@@ -16,7 +16,14 @@ from datetime import timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-from explainer_db import DB_PATH, Upload, UploadStatus, new_session, utc_now
+from explainer_db import (
+    DB_PATH,
+    Upload,
+    UploadStatus,
+    create_tables,
+    new_session,
+    utc_now,
+)
 from google import genai
 from sqlalchemy import Select, and_, or_, select
 
@@ -202,6 +209,7 @@ def main() -> None:
     )
     logger.setLevel(logging.INFO)
     client = genai.Client()
+    create_tables()
     recover_interrupted_uploads()
     logger.info("Checking %s every %d seconds", DB_PATH, POLL_INTERVAL_SECONDS)
     try:
