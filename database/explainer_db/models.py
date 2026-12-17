@@ -235,6 +235,18 @@ class Upload(Base):
         self.finish_time = None
         self.attempts += 1
 
+    def return_to_pending(self, reason: str) -> None:
+        """Put an upload that stopped in the middle of processing back in line.
+
+        This happens when the Explainer was stopped or crashed while working
+        on it. The attempt still counts, and the reason is kept as its error.
+        Raises ValueError if the upload is not processing.
+        """
+        if self.status != UploadStatus.PROCESSING:
+            raise ValueError(f"Cannot return an upload that is {self.status}")
+        self.status = UploadStatus.PENDING
+        self.error_message = reason
+
     def mark_done(self) -> None:
         """Mark that the explanation was saved, and when."""
         self.status = UploadStatus.DONE

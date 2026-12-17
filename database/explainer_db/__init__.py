@@ -18,6 +18,7 @@ from explainer_db.paths import (
     UPLOADS_DIR,
     create_data_folders,
 )
+from explainer_db.utc_datetime import utc_now
 
 __all__ = [
     "Base",
@@ -32,4 +33,5 @@ __all__ = [
     "engine",
     "new_session",
     "normalize_email",
+    "utc_now",
 ]

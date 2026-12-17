@@ -4,6 +4,11 @@ import re
 from typing import NamedTuple
 
 from pptx import Presentation
+from pptx.exc import PackageNotFoundError
+
+
+class InvalidPresentationError(ValueError):
+    """The file is not a PowerPoint presentation that can be read."""
 
 
 class SlideText(NamedTuple):
@@ -27,8 +32,18 @@ def get_slide_raw_text(slide) -> str:
 
 
 def extract_slide_texts(pptx_path: str) -> list[SlideText]:
-    """Return the cleaned text of every slide that contains text."""
-    presentation = Presentation(pptx_path)
+    """Return the cleaned text of every slide that contains text.
+
+    Raises InvalidPresentationError if the file is not a presentation.
+    """
+    try:
+        presentation = Presentation(pptx_path)
+    except PackageNotFoundError as error:
+        # python-pptx says "Package not found" also for a file that exists
+        # but is not a presentation, which is misleading.
+        raise InvalidPresentationError(
+            "The file is not a valid PowerPoint presentation"
+        ) from error
     slide_texts = []
     for number, slide in enumerate(presentation.slides, start=1):
         text = clean_text(get_slide_raw_text(slide))

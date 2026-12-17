@@ -1,14 +1,9 @@
-"""Save slide explanations to a JSON file next to the presentation."""
+"""Build the JSON result of a presentation and save it to a file."""
 
 import json
 from pathlib import Path
 
 from pptx_parser import SlideText
-
-
-def get_output_path(pptx_path: str) -> Path:
-    """Return a JSON path with the same base name as the presentation."""
-    return Path(pptx_path).with_suffix(".json")
 
 
 def build_results(slides: list[SlideText], explanations: list[str]) -> list[dict]:
@@ -26,8 +21,9 @@ def build_results(slides: list[SlideText], explanations: list[str]) -> list[dict
 def save_results(results: list[dict], output_path: Path) -> None:
     """Write the results to a JSON file, keeping non-English text readable.
 
-    The file is written under a temporary name and then renamed, so a reader
-    never sees a half-written file.
+    The file is written under a temporary name and then renamed. If the
+    Explainer stops in the middle, no half-written result is left under the
+    real name, where a person could mistake it for a full result.
     """
     temp_path = output_path.with_name(output_path.name + ".tmp")
     with temp_path.open("w", encoding="utf-8") as output_file:
