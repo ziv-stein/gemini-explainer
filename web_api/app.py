@@ -13,7 +13,14 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from explainer_db import Upload, UploadStatus, User, new_session, normalize_email
+from explainer_db import (
+    Upload,
+    UploadStatus,
+    User,
+    create_tables,
+    new_session,
+    normalize_email,
+)
 from flask import Flask, jsonify, request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -40,6 +47,9 @@ STATUS_KEYS = (
 )
 
 app = Flask(__name__)
+
+# A new data folder has an empty database. Existing data is kept.
+create_tables()
 
 
 class BadInputError(Exception):
