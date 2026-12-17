@@ -1,2 +1,5 @@
 python-pptx==1.0.2
 google-genai==3.8.0
+# Shared database package. It is not on PyPI: install it from the project
+# root first, with: pip install -e ./database
+explainer-db==0.1.0
