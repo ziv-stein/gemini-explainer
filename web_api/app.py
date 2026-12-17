@@ -1,96 +1,55 @@
-"""Flask web API that receives presentation uploads and reports their status."""
+"""Flask web API that receives presentation uploads and reports their status.
+
+All the data about uploads is in the shared database. The disk holds only the
+uploaded presentations and the finished explanations.
+
+Each request opens its own database session and closes it at the end. One
+session shared by all requests would not work: Flask answers requests in
+parallel threads, and a session must not be used by two threads at once.
+"""
 
 import json
-import os
-import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
-from typing import NamedTuple
 
+from explainer_db import Upload, UploadStatus, User, new_session, normalize_email
 from flask import Flask, jsonify, request
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("GEMINI_EXPLAINER_DATA_DIR", PROJECT_ROOT))
-UPLOADS_DIR = DATA_DIR / "uploads"
-OUTPUTS_DIR = DATA_DIR / "outputs"
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from werkzeug.datastructures import FileStorage
 
 HOST = "127.0.0.1"
 PORT = 5001
 
 FILE_FIELD = "file"
+EMAIL_FIELD = "email"
+FILENAME_PARAMETER = "filename"
 ALLOWED_SUFFIX = ".pptx"
-TIMESTAMP_FORMAT = "%Y%m%d-%H%M%S"
-NAME_SEPARATOR = "_"
-MAX_FILENAME_BYTES = 255
-UID_PATTERN = re.compile(r"[0-9a-f]{32}")
+
+# The keys of every status response, also when the upload is not found.
+STATUS_KEYS = (
+    "uid",
+    "status",
+    "filename",
+    "upload_time",
+    "finish_time",
+    "error",
+    "explanation",
+)
 
 app = Flask(__name__)
 
 
-class UploadName(NamedTuple):
-    """The three parts of an upload's filename in the uploads folder."""
-
-    timestamp: datetime
-    uid: str
-    original_name: str
+class BadInputError(Exception):
+    """The request is missing data, or has data in the wrong format."""
 
 
-def create_data_folders() -> None:
-    """Create the shared uploads and outputs folders if they are missing."""
-    for folder in (UPLOADS_DIR, OUTPUTS_DIR):
-        folder.mkdir(parents=True, exist_ok=True)
-
-
-create_data_folders()
-
-
-def build_upload_name(name: UploadName) -> str:
-    """Join the parts into the filename format of the contract."""
-    timestamp_text = name.timestamp.strftime(TIMESTAMP_FORMAT)
-    return NAME_SEPARATOR.join((timestamp_text, name.uid, name.original_name))
-
-
-def parse_upload_name(filename: str) -> UploadName:
-    """Split a filename from the uploads folder back into its three parts."""
-    timestamp_text, uid, original_name = filename.split(NAME_SEPARATOR, 2)
-    timestamp = datetime.strptime(timestamp_text, TIMESTAMP_FORMAT)
-    return UploadName(timestamp.replace(tzinfo=timezone.utc), uid, original_name)
-
-
-def is_valid_uid(uid: str) -> bool:
-    """Return True if the UID is exactly 32 lowercase hex characters."""
-    return UID_PATTERN.fullmatch(uid) is not None
-
-
-def find_upload(uid: str) -> UploadName | None:
-    """Return the parsed name of the upload with this UID, or None."""
-    if not is_valid_uid(uid):
-        return None
-    pattern = f"*{NAME_SEPARATOR}{uid}{NAME_SEPARATOR}*"
-    for path in UPLOADS_DIR.glob(pattern):
-        name = parse_upload_name(path.name)
-        if name.uid == uid:
-            return name
-    return None
-
-
-def read_explanation(uid: str) -> list | None:
-    """Return the content of the upload's output file, or None if missing."""
-    output_path = OUTPUTS_DIR / f"{uid}.json"
-    if not output_path.exists():
-        return None
-    return json.loads(output_path.read_text(encoding="utf-8"))
-
-
-def is_presentation(filename: str) -> bool:
-    """Return True if the filename has the PowerPoint suffix."""
-    return Path(filename).suffix.lower() == ALLOWED_SUFFIX
-
-
-def fits_file_system(filename: str) -> bool:
-    """Return True if the filename fits the file system's length limit."""
-    return len(filename.encode("utf-8")) <= MAX_FILENAME_BYTES
+@app.errorhandler(BadInputError)
+def handle_bad_input(error: BadInputError):
+    """Answer a bad request with 400 and the reason, instead of a crash."""
+    return error_response(str(error), 400)
 
 
 def error_response(message: str, status_code: int):
@@ -98,41 +57,186 @@ def error_response(message: str, status_code: int):
     return jsonify(error=message), status_code
 
 
+def parse_email(text: str | None) -> str | None:
+    """Return the email in its normal form, or None if none was given.
+
+    An empty field counts as no email, like an empty box in a web form.
+    """
+    if text is None or not text.strip():
+        return None
+    try:
+        return normalize_email(text)
+    except ValueError as error:
+        raise BadInputError(str(error)) from error
+
+
+def parse_uid(text: str) -> uuid.UUID:
+    """Return the UID in the text, or raise BadInputError if it is not one."""
+    try:
+        return uuid.UUID(text)
+    except ValueError as error:
+        raise BadInputError(f"Not a valid UID: {text!r}") from error
+
+
+def is_presentation(filename: str) -> bool:
+    """Return True if the filename has the PowerPoint suffix."""
+    return Path(filename).suffix.lower() == ALLOWED_SUFFIX
+
+
+def find_user(session: Session, email: str) -> User | None:
+    """Return the user with this (normalized) email, or None."""
+    return session.scalars(select(User).where(User.email == email)).one_or_none()
+
+
+def get_or_create_user_id(email: str) -> int:
+    """Return the ID of the user with this email, creating the user if needed.
+
+    Two uploads with the same new email may arrive at the same moment. Both
+    try to create the user, and the unique email lets only one of them
+    succeed. The other one then finds the user that was just created.
+    """
+    with new_session() as session:
+        user = find_user(session, email)
+        if user is None:
+            session.add(User(email=email))
+            try:
+                session.commit()
+            except IntegrityError:
+                session.rollback()
+            user = find_user(session, email)
+        return user.id
+
+
+def save_upload(new_upload: Upload, uploaded_file: FileStorage) -> None:
+    """Save the presentation file, and then the upload in the database.
+
+    The file comes first. The Explainer finds its work in the database, so it
+    can never see an upload whose file is not complete. If anything fails on
+    the way, the file is deleted, so no file stays without an upload.
+    """
+    path = new_upload.upload_path
+    try:
+        uploaded_file.save(path)
+        with new_session() as session:
+            session.add(new_upload)
+            session.commit()
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
 @app.post("/upload")
 def upload():
-    """Save an uploaded presentation and return its new UID."""
+    """Save an uploaded presentation, with an optional email, and return its UID."""
     uploaded_file = request.files.get(FILE_FIELD)
     if uploaded_file is None or not uploaded_file.filename:
-        return error_response(f"No file in the '{FILE_FIELD}' field", 400)
+        raise BadInputError(f"No file in the '{FILE_FIELD}' field")
 
     original_name = Path(uploaded_file.filename).name
     if not is_presentation(original_name):
-        return error_response(f"Only {ALLOWED_SUFFIX} files are accepted", 400)
+        raise BadInputError(f"Only {ALLOWED_SUFFIX} files are accepted")
 
-    name = UploadName(datetime.now(timezone.utc), uuid.uuid4().hex, original_name)
-    upload_name = build_upload_name(name)
-    if not fits_file_system(upload_name):
-        return error_response("The file name is too long", 400)
+    email = parse_email(request.form.get(EMAIL_FIELD))
+    try:
+        new_upload = Upload(filename=original_name)
+    except ValueError as error:
+        raise BadInputError(str(error)) from error
+    # Kept now: after the session closes, the saved object cannot be read.
+    uid = new_upload.uid
 
-    uploaded_file.save(UPLOADS_DIR / upload_name)
-    return jsonify(uid=name.uid)
+    if email is not None:
+        new_upload.user_id = get_or_create_user_id(email)
+    save_upload(new_upload, uploaded_file)
+    return jsonify(uid=uid.hex)
 
 
-@app.get("/status/<uid>")
-def status(uid: str):
-    """Report whether an upload is done, pending or not found."""
-    name = find_upload(uid)
-    if name is None:
-        not_found = {"filename": None, "timestamp": None, "explanation": None}
-        return jsonify(status="not found", **not_found), 404
+def find_by_uid(session: Session, uid: uuid.UUID) -> Upload | None:
+    """Return the upload with this UID, or None."""
+    return session.scalars(select(Upload).where(Upload.uid == uid)).one_or_none()
 
-    explanation = read_explanation(uid)
+
+def find_latest(session: Session, filename: str, email: str) -> Upload | None:
+    """Return the user's latest upload with this filename, or None.
+
+    The ID breaks a tie between two uploads with the same upload time,
+    because IDs grow in the order the uploads were saved.
+    """
+    query = (
+        select(Upload)
+        .join(Upload.user)
+        .where(User.email == email, Upload.filename == filename)
+        .order_by(Upload.upload_time.desc(), Upload.id.desc())
+        .limit(1)
+    )
+    return session.scalars(query).first()
+
+
+def find_requested_upload(session: Session, uid_text: str | None) -> Upload | None:
+    """Find the upload the request asks for: by UID, or by filename and email.
+
+    Raises BadInputError if the request does not ask in exactly one way.
+    """
+    filename = request.args.get(FILENAME_PARAMETER)
+    email_text = request.args.get(EMAIL_FIELD)
+    if uid_text is not None:
+        if filename is not None or email_text is not None:
+            raise BadInputError("Send a UID, or a filename and an email, not both")
+        return find_by_uid(session, parse_uid(uid_text))
+
+    email = parse_email(email_text)
+    if not filename or email is None:
+        raise BadInputError(
+            "Send a UID in the path (/status/<uid>), "
+            f"or both '{FILENAME_PARAMETER}' and '{EMAIL_FIELD}' parameters"
+        )
+    return find_latest(session, filename, email)
+
+
+def to_iso(time: datetime | None) -> str | None:
+    """Return the time in ISO 8601 format, or None if there is no time."""
+    return None if time is None else time.isoformat()
+
+
+def read_explanation(found: Upload) -> list | None:
+    """Return the content of the upload's output file, or None if missing."""
+    if not found.output_path.exists():
+        return None
+    return json.loads(found.output_path.read_text(encoding="utf-8"))
+
+
+def status_response(found: Upload):
+    """Describe the upload, with its explanation if it is done."""
+    explanation = None
+    if found.status == UploadStatus.DONE:
+        explanation = read_explanation(found)
+        if explanation is None:
+            # The database and the disk disagree. This is a bug on the server
+            # side, not a mistake in the request.
+            app.logger.error("Upload %s is done but has no output file", found.uid.hex)
+            return error_response("The explanation of this upload is missing", 500)
+
     return jsonify(
-        status="pending" if explanation is None else "done",
-        filename=name.original_name,
-        timestamp=name.timestamp.isoformat(),
+        uid=found.uid.hex,
+        status=found.status.value,
+        filename=found.filename,
+        upload_time=to_iso(found.upload_time),
+        finish_time=to_iso(found.finish_time),
+        error=found.error_message,
         explanation=explanation,
     )
+
+
+@app.get("/status")
+@app.get("/status/<uid>")
+def status(uid: str | None = None):
+    """Report the status of an upload, found by UID or by filename and email."""
+    with new_session() as session:
+        found = find_requested_upload(session, uid)
+        if found is None:
+            not_found = dict.fromkeys(STATUS_KEYS)
+            not_found["status"] = "not found"
+            return jsonify(not_found), 404
+        return status_response(found)
 
 
 def main() -> None:
