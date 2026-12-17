@@ -1,3 +1,4 @@
+-e ./database
 -r explainer/requirements.txt
 -r web_api/requirements.txt
 -r client/requirements.txt
